@@ -168,12 +168,17 @@ app.MapHealthChecks("/health");
 
 app.MapControllers();
 
-// Migration guard: auto-apply only in Development and Test
+// Migration guard + seeder: auto-apply only in Development and Test
 if (environment is "Development" or "Test")
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ProExam.Infrastructure.Persistence.ApplicationDbContext>();
     db.Database.Migrate();
+
+    if (environment == "Development")
+    {
+        await ProExam.Infrastructure.Persistence.Seed.DataSeeder.SeedAsync(db);
+    }
 }
 
 app.Run();
