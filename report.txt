@@ -1,0 +1,84 @@
+========================================================
+  ProExam Simulator — Phase 3 Report: Infrastructure
+========================================================
+  Date: 2026-06-03
+  Status: COMPLETE — full solution builds with 0 errors
+========================================================
+
+FILES CREATED (45 source files):
+
+Persistence Layer
+-----------------
+  ApplicationDbContext.cs         - 22 DbSets, applied all configurations
+  Configurations/ (21 files):
+    UserConfiguration.cs          - snake_case, UUID, role + email indexes
+    CandidateConfiguration.cs     - FK to user, country
+    ExpertConfiguration.cs        - FK to user, verification flag
+    TestBankConfiguration.cs      - country-certification composite index
+    TopicConfiguration.cs         - FK to test_bank
+    QuestionConfiguration.cs      - FK to topic + expert, soft-delete aware
+    QuestionAnswerConfiguration.cs - FK to question (denormalized)
+    QuestionAttachmentConfiguration.cs - FK to question, FileType enum as string
+    CandidateAnswerConfiguration.cs - FK to attempt_question
+    ExamConfiguration.cs          - FK to test_bank + expert, Status enum as string
+    ExamCompositionConfiguration.cs - FK to exam + topic
+    ExamAttemptConfiguration.cs   - FK to candidate + exam, AttemptStatus as string
+    AttemptQuestionConfiguration.cs - FK to attempt + question
+    ExamReportConfiguration.cs    - 1:1 with exam_attempt (unique)
+    ReportTopicBreakdownConfiguration.cs - FK to report + topic
+    CouponConfiguration.cs        - unique code, discount type as string
+    CouponApplicabilityConfiguration.cs - polymorphic target type as string
+    PaymentConfiguration.cs       - FK to candidate + exam + optional coupon
+    NotificationConfiguration.cs  - FK to user, NotificationType as string
+    AuditLogConfiguration.cs      - FK to user, CreatedAt index
+    FeedbackConfiguration.cs      - FK to expert + question, comment
+
+  Repositories/ (17 files):
+    BaseRepository.cs             - Generic implementation of IBaseRepository<T>
+    UserRepository.cs             - GetByEmailAsync, GetByRoleIdAsync
+    CandidateRepository.cs        - GetByUserIdAsync
+    ExpertRepository.cs           - GetByUserIdAsync
+    TestBankRepository.cs         - GetByCountryAsync
+    TopicRepository.cs            - GetByTestBankIdAsync
+    QuestionRepository.cs         - GetByTopicIdAsync, GetActiveByTopicIdAsync
+    ExamRepository.cs             - GetByTestBankIdAsync, GetPublishedExamsAsync
+    ExamCompositionRepository.cs  - GetByExamIdAsync
+    ExamAttemptRepository.cs      - GetByCandidateIdAsync, GetByExamIdAsync
+    AttemptQuestionRepository.cs  - GetByExamAttemptIdAsync
+    ExamReportRepository.cs       - GetByExamAttemptIdAsync
+    PaymentRepository.cs          - GetByCandidateIdAsync
+    CouponRepository.cs           - GetByCodeAsync
+    CouponApplicabilityRepository.cs - GetByCouponIdAsync
+    NotificationRepository.cs     - GetByUserIdAsync
+    AuditLogRepository.cs         - GetByUserIdAsync, GetByEntityAsync
+
+Cache
+-----
+  RedisSessionService.cs          - IMemoryCache-backed, implements IRedisSessionService
+
+External Services
+-----------------
+  EmailService.cs                 - Placeholder implementing Domain's IEmailService
+
+Services
+--------
+  DateTimeService.cs              - Implements IDateTimeService (Now + UtcNow)
+
+Dependency Injection
+--------------------
+  DependencyInjection.cs          - Registers DbContext, all 16 repositories, IRedisSessionService,
+                                    IEmailService, IDateTimeService
+
+NUGET PACKAGES ADDED:
+  - Microsoft.EntityFrameworkCore 8.0.0
+  - Npgsql.EntityFrameworkCore.PostgreSQL 8.0.0
+  - Microsoft.EntityFrameworkCore.Tools 10.0.8
+  - StackExchange.Redis 2.13.17
+
+ENTITIES COVERED: 22 (all Domain entities mapped to snake_case tables)
+REPOSITORIES: 17 (1 generic + 16 specific implementations)
+BUILD RESULT: 0 Errors, 0 Warnings
+
+========================================================
+  END OF PHASE 3 REPORT
+========================================================

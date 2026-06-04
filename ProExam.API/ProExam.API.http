@@ -1,0 +1,6 @@
+@ProExam.API_HostAddress = http://localhost:5038
+
+GET {{ProExam.API_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

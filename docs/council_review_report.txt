@@ -1,0 +1,511 @@
+========================================================
+  ProExam Simulator — Agent Council Peer Review
+  Phases 1–3: Domain · Application · Infrastructure
+========================================================
+  Date:      2026-06-03
+  Chairman:  Claude (Lead Architect)
+  Council:
+    🏛️  Architect  — System design & layer integrity
+    🗄️  DBA        — Database & persistence correctness
+    🔐  Security   — Auth, authz, data protection
+========================================================
+
+════════════════════════════════════════════════════════
+  ROUND 1 — OPENING STATEMENTS
+════════════════════════════════════════════════════════
+
+🏛️  ARCHITECT:
+  I've reviewed the PROJECT_MAP.md, report.txt, and the full
+  design session. The Clean Architecture skeleton is textbook-correct
+  on paper — four layers, inward-pointing dependencies, repository
+  pattern, service abstraction. Phase 3 builds successfully with
+  0 errors. That said, I have serious concerns I'll raise as we go.
+  The skeleton is sound; the details have gaps.
+
+🗄️  DBA:
+  From a persistence standpoint I'm pleased to see UUIDs as PKs,
+  snake_case naming, EF Core Configurations per entity, and a
+  Npgsql provider. However, I have identified four critical issues
+  in the schema that will cause production failures if not addressed
+  before Phase 4 begins. I'll detail each one.
+
+🔐  SECURITY:
+  The design references JWT, role-based access control, and
+  server-side payment verification — all good signals. But I see
+  five security gaps that range from concerning to critical.
+  The RedisSessionService implementation note alone — "IMemoryCache-backed"
+  — is a red flag I want to discuss first.
+
+
+════════════════════════════════════════════════════════
+  ROUND 2 — CRITICAL FLAWS DEBATE
+════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────
+  [CRITICAL FLAW #1] RedisSessionService uses IMemoryCache
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  The report.txt explicitly states:
+  "RedisSessionService.cs — IMemoryCache-backed, implements IRedisSessionService"
+
+  This is a fundamental implementation error. IMemoryCache is
+  in-process memory — it lives inside the .NET process and is
+  completely wiped on every application restart, pod restart, or
+  deployment. This directly contradicts the entire purpose of Redis
+  in this architecture: durable, cross-instance session state.
+
+  If the API is scaled to 2 instances (which it will be), candidate
+  A's exam session on Instance 1 is invisible to Instance 2.
+  Autosave breaks. Resume-after-refresh breaks. The exam timer
+  is lost on deployment.
+
+🏛️  ARCHITECT agrees:
+  This is a Phase 3 implementation defect, not a design defect.
+  The design correctly specifies Redis; the implementation substituted
+  IMemoryCache, probably as a "placeholder". It must be replaced
+  with a real StackExchange.Redis IDatabase implementation before
+  any Phase 4 code is written. The StackExchange.Redis NuGet is
+  already installed — there's no excuse for the placeholder.
+
+🗄️  DBA adds:
+  This also means that during Phase 3 testing, the Redis session
+  flow was never actually tested against a real Redis instance.
+  The build passing with 0 errors tells us nothing about runtime
+  correctness. This needs a real Redis integration test.
+
+  VERDICT: [CRITICAL FLAW] — Must fix before Phase 4.
+  ACTION: Replace IMemoryCache with StackExchange.Redis IDatabase
+          in RedisSessionService. Add connection string to
+          appsettings. Write integration test.
+
+──────────────────────────────────────────────────────
+  [CRITICAL FLAW #2] No Outbox / No Reliable Background Job Trigger
+──────────────────────────────────────────────────────
+
+🏛️  ARCHITECT raises:
+  The design specifies: "On EXAM_ATTEMPT completion: background job
+  fires, generates EXAM_REPORT". But there is no outbox pattern,
+  no Hangfire job table, no reliable event store. The current
+  implementation would likely do this:
+
+    1. UPDATE exam_attempt SET status = 'Completed'
+    2. Enqueue background job (fire-and-forget)
+
+  This is a distributed systems failure mode. If the process crashes
+  between step 1 and step 2, the exam is marked Complete but no
+  report is ever generated. The candidate sees a "report pending"
+  state forever.
+
+🗄️  DBA agrees strongly:
+  The fix is an Outbox pattern or at minimum a jobs table with
+  database-backed Hangfire. Hangfire with PostgreSQL persistence
+  is already on the NuGet list. The job must be enqueued inside
+  the same database transaction that marks the attempt Complete.
+  Atomicity is non-negotiable here.
+
+🔐  SECURITY adds:
+  There's also a DoS concern: if an attacker can trigger exam
+  completion events rapidly (e.g., script that submits many attempts),
+  and jobs are not rate-limited or de-duplicated, the background
+  job queue floods. The job table must enforce uniqueness on
+  attempt_id to prevent duplicate report generation.
+
+  VERDICT: [CRITICAL FLAW] — Must fix before Phase 4.
+  ACTION: Add Hangfire with PostgreSQL persistence. Enqueue
+          GenerateExamReport job inside the database transaction.
+          Add unique constraint on job per attempt_id.
+
+──────────────────────────────────────────────────────
+  [CRITICAL FLAW #3] No Concurrency Control on Coupon Usage
+──────────────────────────────────────────────────────
+
+🗄️  DBA raises:
+  The design states: "current_usage_count incremented atomically".
+  However, the repository pattern as currently implemented will
+  almost certainly do this:
+
+    1. SELECT coupon WHERE id = ?         → read count = 99
+    2. Validate: 99 < 100 (max_uses)      → OK
+    3. Process payment
+    4. UPDATE coupon SET count = 100      → TOCTOU race
+
+  If two candidates apply the same coupon simultaneously, both
+  read count=99, both validate, both get the discount, and the
+  count becomes 100 instead of being enforced. Classic
+  Time-Of-Check-Time-Of-Use (TOCTOU) race condition.
+
+🔐  SECURITY agrees:
+  This is also a financial fraud vector. A coordinated attack
+  with two browser sessions can exploit this to get unlimited
+  discounts on a coupon limited to 1 use.
+
+🏛️  ARCHITECT proposes fix:
+  Two acceptable solutions:
+  Option A (Recommended): Use a PostgreSQL row-level lock with
+    UPDATE coupon
+    SET current_usage_count = current_usage_count + 1
+    WHERE id = ? AND current_usage_count < max_total_uses
+    RETURNING id;
+    If 0 rows returned → coupon is exhausted. Atomic, no race.
+
+  Option B: Pessimistic lock with SELECT FOR UPDATE SKIP LOCKED
+    inside a transaction. More complex, less preferred.
+
+  The CouponRepository.GetByCodeAsync must be redesigned to use
+  Option A. A new method IncrementUsageAtomicAsync must be added.
+
+  VERDICT: [CRITICAL FLAW] — Financial fraud risk.
+  ACTION: Replace read-then-increment with atomic UPDATE WHERE
+          and check affected rows. Add per-candidate usage check
+          also via atomic query.
+
+──────────────────────────────────────────────────────
+  [CRITICAL FLAW #4] EF Core Enum Storage as String — Missing Migration Risk
+──────────────────────────────────────────────────────
+
+🗄️  DBA raises:
+  The report.txt notes that enums are stored "as string" across
+  many configurations (ExamStatus, AttemptStatus, PaymentStatus,
+  etc.). This is a valid EF Core pattern BUT there are two risks:
+
+  Risk A: If an enum value is renamed in C# (e.g., "InProgress"
+    becomes "In_Progress"), all existing database rows silently
+    become unreadable — EF Core throws InvalidOperationException
+    on read. There's no compile-time safety net.
+
+  Risk B: String columns are not validated at the DB level. A
+    raw SQL insert of "INVALID_STATUS" will succeed at the
+    DB layer and only fail at the application layer — far from
+    the source.
+
+🏛️  ARCHITECT recommends:
+  Two complementary fixes:
+  1. Add a CHECK constraint in each EF Core configuration to
+     enforce valid enum values at the DB level:
+       entity.Property(e => e.Status)
+         .HasConversion<string>()
+         .HasColumnType("varchar(30)");
+       -- Plus a SQL check constraint via migration
+
+  2. Alternatively, use PostgreSQL native ENUM types via
+     NpgsqlEnum, which gives DB-level type safety and is
+     natively supported by the Npgsql provider.
+
+🔐  SECURITY notes:
+  String enums also mean an injection of a carefully crafted
+  status value via a compromised admin account could set an
+  AttemptStatus to something unmapped — while unlikely, defense
+  in depth recommends DB-level enforcement.
+
+  VERDICT: [CRITICAL FLAW — Medium severity, High blast radius]
+  ACTION: Add CHECK constraints in EF Core configurations for
+          all string-stored enums, or migrate to Npgsql native
+          enum types.
+
+
+════════════════════════════════════════════════════════
+  ROUND 3 — SECURITY WARNINGS DEBATE
+════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────
+  [SECURITY WARNING #1] JWT — No Refresh Token Strategy
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  The design specifies "JWT Bearer Tokens" for stateless auth
+  but there is no mention of token expiry, refresh tokens, or
+  token revocation. Short-lived access tokens (15 min) with
+  refresh tokens are the production standard. If tokens are
+  long-lived (e.g., 24h or 7d), a stolen token grants full
+  access for that duration with no revocation mechanism.
+
+  This is especially critical because:
+  - Candidates take exams (long sessions, up to hours)
+  - Admins have elevated privileges
+  - There is no token blacklist or revocation endpoint
+
+🏛️  ARCHITECT recommends:
+  - Access token: 15-minute expiry
+  - Refresh token: 7-day expiry, stored server-side in DB
+    (or Redis) with rotation on use
+  - Add POST /api/v1/auth/refresh endpoint
+  - Add POST /api/v1/auth/logout endpoint (invalidates refresh token)
+  - During active exam, the Angular client must silently refresh
+    the access token without interrupting the exam session
+
+  VERDICT: [SECURITY WARNING — High]
+  ACTION: Design refresh token flow. Add refresh_token table or
+          Redis key. Implement token rotation. Add to API spec.
+
+──────────────────────────────────────────────────────
+  [SECURITY WARNING #2] No Rate Limiting on Auth Endpoints
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  POST /auth/login and POST /auth/register have no rate limiting
+  defined in the design. A brute-force attack can hammer login
+  with credential lists. Register can be used for account enumeration
+  (does this email exist?).
+
+🏛️  ARCHITECT recommends:
+  - ASP.NET Core rate limiting middleware (built-in .NET 7+):
+    5 login attempts per IP per minute, then 429 Too Many Requests
+  - Exponential backoff: after 5 failures, lock the account for
+    increasing durations (30s, 2m, 15m)
+  - Login must return identical error messages for "email not found"
+    vs "wrong password" to prevent enumeration
+
+  VERDICT: [SECURITY WARNING — High]
+  ACTION: Add rate limiting middleware to API layer config.
+          Standardize auth error messages.
+
+──────────────────────────────────────────────────────
+  [SECURITY WARNING #3] HyperPay Webhook Has No Signature Verification
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  The design says "payment verification via server-side webhook
+  only — never on frontend." Correct principle. But the design
+  does NOT specify webhook signature/HMAC verification. Without
+  this, anyone who knows the webhook URL can POST a fake
+  "payment completed" payload and unlock any exam for free.
+
+🏛️  ARCHITECT adds:
+  HyperPay sends an HMAC-SHA256 signature in the request headers.
+  The webhook handler MUST:
+  1. Extract the signature header
+  2. Compute expected HMAC using the shared secret
+  3. Compare signatures using constant-time comparison
+     (not string equality — timing attack vector)
+  4. Reject with 401 if signature mismatch
+  This must be step 1 in the webhook handler, before any DB operations.
+
+  VERDICT: [SECURITY WARNING — Critical for financial integrity]
+  ACTION: Add HMAC signature verification to PaymentController
+          webhook endpoint. Document in API spec.
+
+──────────────────────────────────────────────────────
+  [SECURITY WARNING #4] No Input Sanitization for Rich Text Fields
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  The Question.body field "supports HTML for rich content".
+  If this HTML is stored as-is and rendered in the Angular frontend
+  without sanitization, it is a stored XSS vector. An expert
+  with malicious intent (or a compromised expert account) could
+  inject script tags into a question body and execute JavaScript
+  in every candidate's browser.
+
+🏛️  ARCHITECT recommends:
+  - Server-side: run HTML through a sanitizer (HtmlSanitizer NuGet)
+    that strips script tags, event handlers, and dangerous attributes
+    on WRITE (when expert saves a question)
+  - Client-side: Angular's DomSanitizer for innerHTML binding
+    (Angular does this by default; ensure it's not bypassed)
+  - Content-Security-Policy header added to API responses
+
+  VERDICT: [SECURITY WARNING — High]
+  ACTION: Add HtmlSanitizer to QuestionService. Add CSP headers
+          in API middleware.
+
+──────────────────────────────────────────────────────
+  [SECURITY WARNING #5] AUDIT_LOG Has No Write Protection
+──────────────────────────────────────────────────────
+
+🔐  SECURITY raises:
+  The design states audit_log is "append-only" but this is only
+  enforced at the application layer. A developer with DB access,
+  or a compromised admin account that somehow gets raw DB access,
+  can UPDATE or DELETE audit records. For compliance purposes
+  (GDPR, SOC2), this is insufficient.
+
+🗄️  DBA recommends:
+  PostgreSQL Row-Level Security (RLS) can enforce this at DB level:
+    REVOKE UPDATE, DELETE ON audit_log FROM application_user;
+    GRANT INSERT, SELECT ON audit_log TO application_user;
+  The application DB user should literally be unable to UPDATE
+  or DELETE from audit_log at the PostgreSQL permission level.
+  Separate a "compliance reader" role for audit exports.
+
+  VERDICT: [SECURITY WARNING — Compliance risk]
+  ACTION: Add PostgreSQL RLS / GRANT restrictions to audit_log.
+          Document in migration script.
+
+
+════════════════════════════════════════════════════════
+  ROUND 4 — OPTIMIZATIONS & IMPROVEMENTS
+════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #1] Missing Repository: FeedbackRepository
+──────────────────────────────────────────────────────
+
+🗄️  DBA raises:
+  The report.txt lists 17 repositories. Cross-referencing with the
+  22 entities, FeedbackRepository is missing. The Feedback entity
+  has no concrete repository implementation. This will cause a
+  null reference or missing DI registration when the Expert Portal
+  tries to submit feedback on a question.
+
+  VERDICT: [OPTIMIZATION — Gap fill]
+  ACTION: Add FeedbackRepository.cs and IFeedbackRepository.cs.
+          Register in DependencyInjection.cs.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #2] No API Versioning Strategy
+──────────────────────────────────────────────────────
+
+🏛️  ARCHITECT raises:
+  No API versioning is defined. When the mobile app (Phase 5)
+  is added or when breaking changes are needed, without versioning
+  there is no way to evolve the API without breaking existing
+  Angular clients. URL-based versioning (/api/v1/) is the simplest
+  and most readable approach for this type of product.
+
+  VERDICT: [OPTIMIZATION — Future-proofing]
+  ACTION: All routes in Phase 4 must use /api/v1/ prefix.
+          Use Asp.Versioning NuGet package.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #3] No Global Response Envelope
+──────────────────────────────────────────────────────
+
+🏛️  ARCHITECT raises:
+  The design mentions ProblemDetails for errors (good), but there
+  is no standard success response envelope. Different endpoints
+  returning raw objects vs arrays vs wrapped objects creates
+  inconsistency that makes Angular service integration painful.
+
+  Recommended standard envelope for all responses:
+  {
+    "success": true,
+    "data": { ... },
+    "meta": { "timestamp": "...", "requestId": "..." }
+  }
+  Errors use ProblemDetails (RFC 7807) — do not wrap errors in
+  the same envelope as that conflicts with ProblemDetails.
+
+  VERDICT: [OPTIMIZATION — DX improvement]
+  ACTION: Create ApiResponse<T> wrapper. Apply consistently
+          in all controllers.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #4] Missing Correlation IDs / Request Tracing
+──────────────────────────────────────────────────────
+
+🔐  SECURITY + 🏛️  ARCHITECT jointly raise:
+  There is no request correlation ID mechanism. When a payment
+  fails or an exam submission is lost, there is no way to trace
+  the request through logs. This is critical for debugging
+  HyperPay webhook issues (which are notoriously hard to debug).
+
+  VERDICT: [OPTIMIZATION — Operational necessity]
+  ACTION: Add X-Correlation-ID middleware that generates a UUID
+          per request, attaches to response headers, and logs it.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #5] ReportTopicBreakdown Missing from DI
+──────────────────────────────────────────────────────
+
+🗄️  DBA raises:
+  The DI registration lists "16 repositories" but the design
+  has 22 entities. Cross-referencing: ReportTopicBreakdown,
+  QuestionAttachment, ExamComposition repositories are also
+  not listed. These need concrete implementations even if they
+  are simple read-only repositories used internally.
+
+  VERDICT: [OPTIMIZATION — Gap fill]
+  ACTION: Audit all 22 entities and ensure each has a repository
+          interface, implementation, and DI registration.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #6] No Health Check Endpoint
+──────────────────────────────────────────────────────
+
+🏛️  ARCHITECT raises:
+  No health check endpoint is defined. For any cloud deployment
+  (Azure, AWS, Railway), a /health endpoint is required for
+  load balancer probes and container orchestration liveness checks.
+  ASP.NET Core has built-in health check middleware.
+
+  VERDICT: [OPTIMIZATION — Deployment necessity]
+  ACTION: Add GET /health endpoint checking PostgreSQL connectivity
+          and Redis connectivity. Returns 200 OK or 503.
+
+──────────────────────────────────────────────────────
+  [OPTIMIZATION #7] EF Core Migration Strategy Undefined
+──────────────────────────────────────────────────────
+
+🗄️  DBA raises:
+  The Migrations folder exists but no migration strategy is defined.
+  Questions: Are migrations run automatically on startup (risky in
+  production)? Manually via CLI? Via a migration job container?
+  For a multi-instance deployment, automatic migrations on startup
+  cause race conditions if two instances start simultaneously.
+
+  VERDICT: [OPTIMIZATION — Production-readiness]
+  ACTION: Define migration strategy. Recommended: migration runs
+          as a separate init container / startup job. Document
+          in deployment section of PROJECT_MAP.md.
+
+
+════════════════════════════════════════════════════════
+  ROUND 5 — CHAIRMAN SYNTHESIS & VERDICT
+════════════════════════════════════════════════════════
+
+  As Lead Architect, I synthesize the council's findings:
+
+  CRITICAL FLAWS (must fix before Phase 4 code is written):
+  ──────────────────────────────────────────────────────────
+  CF-1: RedisSessionService uses IMemoryCache, not real Redis
+        → Replace with StackExchange.Redis IDatabase
+  CF-2: No reliable background job trigger (no Outbox pattern)
+        → Add Hangfire with PostgreSQL persistence; enqueue
+          inside the same DB transaction as attempt completion
+  CF-3: Coupon usage has TOCTOU race condition
+        → Replace with atomic UPDATE WHERE affected-rows check
+  CF-4: Enum-as-string has no DB-level validation
+        → Add CHECK constraints or use Npgsql native enums
+
+  SECURITY WARNINGS (must address in Phase 4 design):
+  ──────────────────────────────────────────────────────────
+  SW-1: No JWT refresh token strategy → Add refresh token flow
+  SW-2: No rate limiting on auth endpoints → Add middleware
+  SW-3: HyperPay webhook has no HMAC signature verification
+        → Add before any DB operations in webhook handler
+  SW-4: No HTML sanitization on Question.body → Add HtmlSanitizer
+  SW-5: audit_log not protected at DB level → Add PostgreSQL RLS
+
+  OPTIMIZATIONS (should implement in Phase 4):
+  ──────────────────────────────────────────────────────────
+  OPT-1: FeedbackRepository missing from implementation
+  OPT-2: No API versioning (/api/v1/ prefix required)
+  OPT-3: No standard success response envelope (ApiResponse<T>)
+  OPT-4: No correlation ID / request tracing middleware
+  OPT-5: Several repositories missing from DI registrations
+  OPT-6: No /health check endpoint
+  OPT-7: No defined EF Core migration strategy
+
+  OVERALL ASSESSMENT:
+  ──────────────────────────────────────────────────────────
+  Phase 3 infrastructure skeleton is well-structured and builds
+  cleanly. The Clean Architecture separation is correct. However,
+  the council identifies 4 critical implementation defects that
+  must be remediated before Phase 4 API code is generated.
+
+  The most dangerous is CF-1 (fake Redis) because it silently
+  works in single-instance development but catastrophically fails
+  in any scaled or restarted environment. CF-3 (coupon race) is
+  the most financially dangerous.
+
+  Phases 1-2 (Domain + Application) are sound. The business logic
+  design is mature. With the above remediations applied, the
+  project is ready for Phase 4 API implementation.
+
+  Council adjourned.
+
+========================================================
+  END OF COUNCIL REVIEW REPORT
+  ProExam Simulator | 2026-06-03
+========================================================
