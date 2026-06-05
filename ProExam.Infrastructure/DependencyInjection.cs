@@ -17,14 +17,22 @@ namespace ProExam.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool isDevelopment)
     {
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
 
-        services.AddSingleton<IConnectionMultiplexer>(sp =>
-            ConnectionMultiplexer.Connect(configuration.GetConnectionString("Redis") ?? "localhost:6379"));
-
+        if (isDevelopment)
+        {
+            services.AddDistributedMemoryCache();
+            services.AddScoped<IRedisSessionService, MemorySessionService>();
+        }
+        else
+        {
+            services.AddSingleton<IConnectionMultiplexer>(sp =>
+                ConnectionMultiplexer.Connect(configuration.GetConnectionString("Redis") ?? "localhost:6379"));
+            services.AddScoped<IRedisSessionService, RedisSessionService>();
+        }
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICandidateRepository, CandidateRepository>();
         services.AddScoped<IExpertRepository, ExpertRepository>();
@@ -42,15 +50,18 @@ public static class DependencyInjection
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
+        services.AddScoped<IQuestionOptionRepository, QuestionOptionRepository>();
         services.AddScoped<IQuestionAttachmentRepository, QuestionAttachmentRepository>();
 
-        services.AddScoped<IRedisSessionService, RedisSessionService>();
         services.AddScoped<IEmailService, EmailService>();
         services.AddScoped<IDateTimeService, DateTimeService>();
 
         services.AddHealthChecks()
-            .AddDbContextCheck<ApplicationDbContext>("database")
-            .AddRedis(configuration.GetConnectionString("Redis") ?? "localhost:6379", "redis");
+            .AddDbContextCheck<ApplicationDbContext>("database");
+
+        if (!isDevelopment)
+            services.AddHealthChecks()
+                .AddRedis(configuration.GetConnectionString("Redis") ?? "localhost:6379", "redis");
 
 #pragma warning disable CS0618
         services.AddHangfire(config =>

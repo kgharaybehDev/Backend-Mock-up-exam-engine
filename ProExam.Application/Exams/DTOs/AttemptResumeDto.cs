@@ -15,6 +15,8 @@ public class ResumeQuestionDto
     public Guid AttemptQuestionId { get; set; }
     public int OrderIndex { get; set; }
     public string QuestionBody { get; set; } = string.Empty;
+    public string QuestionType { get; set; } = "MultipleChoice";
+    public List<QuestionOptionDto> Options { get; set; } = new();
     public List<AttemptAttachmentDto> Attachments { get; set; } = new();
     public string? SavedAnswer { get; set; }
     public bool IsFlagged { get; set; }

@@ -15,6 +15,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<QuestionAnswer> QuestionAnswers => Set<QuestionAnswer>();
+    public DbSet<QuestionOption> QuestionOptions => Set<QuestionOption>();
     public DbSet<QuestionAttachment> QuestionAttachments => Set<QuestionAttachment>();
     public DbSet<CandidateAnswer> CandidateAnswers => Set<CandidateAnswer>();
     public DbSet<Exam> Exams => Set<Exam>();
@@ -39,6 +40,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TopicConfiguration());
         modelBuilder.ApplyConfiguration(new QuestionConfiguration());
         modelBuilder.ApplyConfiguration(new QuestionAnswerConfiguration());
+        modelBuilder.ApplyConfiguration(new QuestionOptionConfiguration());
         modelBuilder.ApplyConfiguration(new QuestionAttachmentConfiguration());
         modelBuilder.ApplyConfiguration(new CandidateAnswerConfiguration());
         modelBuilder.ApplyConfiguration(new ExamConfiguration());

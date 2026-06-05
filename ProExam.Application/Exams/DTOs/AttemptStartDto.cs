@@ -17,7 +17,16 @@ public class AttemptQuestionDto
     public Guid AttemptQuestionId { get; set; }
     public int OrderIndex { get; set; }
     public string QuestionBody { get; set; } = string.Empty;
+    public string QuestionType { get; set; } = "MultipleChoice";
+    public List<QuestionOptionDto> Options { get; set; } = new();
     public List<AttemptAttachmentDto> Attachments { get; set; } = new();
+}
+
+public class QuestionOptionDto
+{
+    public string OptionLetter { get; set; } = string.Empty;
+    public string OptionText { get; set; } = string.Empty;
+    public int DisplayOrder { get; set; }
 }
 
 public class AttemptAttachmentDto

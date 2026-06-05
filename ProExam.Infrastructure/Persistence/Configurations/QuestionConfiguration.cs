@@ -16,6 +16,7 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
         builder.Property(q => q.TopicId).HasColumnName("topic_id").IsRequired();
         builder.Property(q => q.ExpertId).HasColumnName("expert_id").IsRequired();
         builder.Property(q => q.Body).HasColumnName("body").IsRequired();
+        builder.Property(q => q.QuestionType).HasColumnName("question_type").IsRequired().HasMaxLength(20);
         builder.Property(q => q.DifficultyLevel).HasColumnName("difficulty_level").IsRequired();
         builder.Property(q => q.IsActive).HasColumnName("is_active").IsRequired();
         builder.Property(q => q.CorrectAnswer).HasColumnName("correct_answer").IsRequired();
@@ -28,6 +29,11 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
         builder.HasMany(q => q.Attachments)
             .WithOne()
             .HasForeignKey(a => a.QuestionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(q => q.Options)
+            .WithOne()
+            .HasForeignKey(o => o.QuestionId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

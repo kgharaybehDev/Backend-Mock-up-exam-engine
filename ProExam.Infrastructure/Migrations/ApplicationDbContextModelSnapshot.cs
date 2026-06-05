@@ -712,6 +712,11 @@ namespace ProExam.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<int>("QuestionType")
+                        .HasMaxLength(20)
+                        .HasColumnType("integer")
+                        .HasColumnName("question_type");
+
                     b.Property<Guid>("TopicId")
                         .HasColumnType("uuid")
                         .HasColumnName("topic_id");
@@ -805,6 +810,44 @@ namespace ProExam.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_attachment_file_type", "file_type IN ('Image', 'PDF', 'Video')");
                         });
+                });
+
+            modelBuilder.Entity("ProExam.Domain.Entities.QuestionOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("display_order");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_correct");
+
+                    b.Property<string>("OptionLetter")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("option_letter");
+
+                    b.Property<string>("OptionText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("option_text");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("question_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId")
+                        .HasDatabaseName("idx_question_option_question");
+
+                    b.ToTable("question_option", (string)null);
                 });
 
             modelBuilder.Entity("ProExam.Domain.Entities.ReportTopicBreakdown", b =>
@@ -1004,9 +1047,20 @@ namespace ProExam.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ProExam.Domain.Entities.QuestionOption", b =>
+                {
+                    b.HasOne("ProExam.Domain.Entities.Question", null)
+                        .WithMany("Options")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ProExam.Domain.Entities.Question", b =>
                 {
                     b.Navigation("Attachments");
+
+                    b.Navigation("Options");
                 });
 #pragma warning restore 612, 618
         }

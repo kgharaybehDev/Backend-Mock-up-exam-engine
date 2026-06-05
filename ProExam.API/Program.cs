@@ -41,7 +41,7 @@ if (environment is "Staging" or "Production")
     }
 }
 
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, environment == "Development");
 builder.Services.AddApplication();
 
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();

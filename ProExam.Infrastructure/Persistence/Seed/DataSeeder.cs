@@ -334,20 +334,57 @@ public static class DataSeeder
             CreatedAt = now
         });
 
+        foreach (var q in questions)
+            q.QuestionType = QuestionType.MultipleChoice;
+
         context.Questions.AddRange(questions);
         await context.SaveChangesAsync();
+
+        // ── Question Options (parsed from HTML) ─────────────────
+        var allSeededQuestions = questions.ToList();
 
         // ── Question with Attachment (image) ───────────────────
         var imgQuestion = new Question
         {
             Id = Guid.NewGuid(), TopicId = t1.Id, ExpertId = expertUser.Id,
             Body = @"<div class=""question-body""><p>A nurse is examining the wound shown in the image below. Based on the presentation, which stage pressure ulcer is this?</p><p><img src=""/assets/images/wound-stage3.jpg"" alt=""Photograph showing a deep open wound with visible subcutaneous tissue but no exposed bone or tendon"" style=""max-width:100%;border-radius:8px;margin:12px 0;"" /></p><ol type=""A""><li>Stage I — Non-blanchable erythema</li><li>Stage II — Partial-thickness skin loss</li><li>Stage III — Full-thickness skin loss with visible subcutaneous tissue</li><li>Stage IV — Full-thickness tissue loss with exposed bone</li></ol></div>",
-            DifficultyLevel = 3, IsActive = true,
+            QuestionType = QuestionType.MultipleChoice, DifficultyLevel = 3, IsActive = true,
             CorrectAnswer = "C",
             Explanation = "A Stage III pressure ulcer presents as full-thickness skin loss with visible subcutaneous fat. Bone, tendon, or muscle are not exposed (which would indicate Stage IV). The wound depth varies by anatomical location.",
             CreatedAt = now
         };
         context.Questions.Add(imgQuestion);
+        await context.SaveChangesAsync();
+
+        allSeededQuestions.Add(imgQuestion);
+
+        // ── Parse and seed QuestionOptions from HTML bodies ────
+        var options = new List<QuestionOption>();
+        var letters = new[] { "A", "B", "C", "D", "E", "F" };
+        foreach (var q in allSeededQuestions)
+        {
+            var optMatches = System.Text.RegularExpressions.Regex.Matches(q.Body,
+                @"<li>(.*?)</li>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            var order = 0;
+            foreach (System.Text.RegularExpressions.Match m in optMatches)
+            {
+                var letter = letters[order];
+                var optionText = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, @"<[^>]+>", "").Trim());
+                options.Add(new QuestionOption
+                {
+                    Id = Guid.NewGuid(),
+                    QuestionId = q.Id,
+                    OptionLetter = letter,
+                    OptionText = optionText,
+                    IsCorrect = string.Equals(letter, q.CorrectAnswer, System.StringComparison.OrdinalIgnoreCase),
+                    DisplayOrder = order + 1
+                });
+                order++;
+            }
+        }
+        context.QuestionOptions.AddRange(options);
         await context.SaveChangesAsync();
 
         var imgAttachment = new QuestionAttachment
@@ -417,6 +454,14 @@ public static class DataSeeder
             new ExamComposition { Id = Guid.NewGuid(), ExamId = exam2.Id, TopicId = t4.Id, QuestionCount = 3 },
             new ExamComposition { Id = Guid.NewGuid(), ExamId = exam3.Id, TopicId = t5.Id, QuestionCount = 3 },
             new ExamComposition { Id = Guid.NewGuid(), ExamId = exam3.Id, TopicId = t6.Id, QuestionCount = 3 }
+        );
+        await context.SaveChangesAsync();
+
+        // ── Payments (Completed) ────────────────────────────────
+        context.Payments.AddRange(
+            new Payment { Id = Guid.NewGuid(), CandidateId = candidateUser.Id, ExamId = exam1.Id, Amount = exam1.Price, Currency = "QAR", Status = PaymentStatus.Completed, PaidAt = now, CreatedAt = now },
+            new Payment { Id = Guid.NewGuid(), CandidateId = candidateUser.Id, ExamId = exam2.Id, Amount = exam2.Price, Currency = "QAR", Status = PaymentStatus.Completed, PaidAt = now, CreatedAt = now },
+            new Payment { Id = Guid.NewGuid(), CandidateId = candidateUser.Id, ExamId = exam3.Id, Amount = exam3.Price, Currency = "QAR", Status = PaymentStatus.Completed, PaidAt = now, CreatedAt = now }
         );
         await context.SaveChangesAsync();
     }

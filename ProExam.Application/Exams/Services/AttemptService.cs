@@ -21,6 +21,7 @@ public class AttemptService : IAttemptService
     private readonly IPaymentRepository _paymentRepository;
     private readonly ICandidateRepository _candidateRepository;
     private readonly IQuestionAttachmentRepository _questionAttachmentRepository;
+    private readonly IQuestionOptionRepository _questionOptionRepository;
     private readonly IRedisSessionService _redis;
     private readonly IDateTimeService _dateTimeService;
     private readonly IBackgroundJobClient _backgroundJobClient;
@@ -34,6 +35,7 @@ public class AttemptService : IAttemptService
         IPaymentRepository paymentRepository,
         ICandidateRepository candidateRepository,
         IQuestionAttachmentRepository questionAttachmentRepository,
+        IQuestionOptionRepository questionOptionRepository,
         IRedisSessionService redis,
         IDateTimeService dateTimeService,
         IBackgroundJobClient backgroundJobClient)
@@ -46,6 +48,7 @@ public class AttemptService : IAttemptService
         _paymentRepository = paymentRepository;
         _candidateRepository = candidateRepository;
         _questionAttachmentRepository = questionAttachmentRepository;
+        _questionOptionRepository = questionOptionRepository;
         _redis = redis;
         _dateTimeService = dateTimeService;
         _backgroundJobClient = backgroundJobClient;
@@ -114,6 +117,11 @@ public class AttemptService : IAttemptService
 
         await _redis.SetAsync($"exam_session:{attempt.Id}", sessionData, TimeSpan.FromMinutes(exam.DurationMinutes + 30));
 
+        var questionIds = questionList.Select(q => q.QuestionId).Distinct().ToList();
+        var optionsByQuestion = (await _questionOptionRepository.GetByQuestionIdsAsync(questionIds))
+            .GroupBy(o => o.QuestionId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         var questionsDto = new List<AttemptQuestionDto>();
         foreach (var aq in questionList.OrderBy(q => q.OrderIndex))
         {
@@ -130,11 +138,21 @@ public class AttemptService : IAttemptService
                     LanguageCode = a.LanguageCode
                 }).ToList();
 
+            var options = optionsByQuestion.GetValueOrDefault(question.Id, new List<QuestionOption>())
+                .Select(o => new QuestionOptionDto
+                {
+                    OptionLetter = o.OptionLetter,
+                    OptionText = o.OptionText,
+                    DisplayOrder = o.DisplayOrder
+                }).ToList();
+
             questionsDto.Add(new AttemptQuestionDto
             {
                 AttemptQuestionId = aq.Id,
                 OrderIndex = aq.OrderIndex,
                 QuestionBody = question.Body,
+                QuestionType = question.QuestionType.ToString(),
+                Options = options,
                 Attachments = attachments
             });
         }
@@ -181,6 +199,11 @@ public class AttemptService : IAttemptService
         var savedAnswers = await _redis.GetAsync<Dictionary<string, string?>>($"exam_autosave:{attemptId}");
         var flaggedStates = await _redis.GetAsync<Dictionary<string, bool>>($"exam_flags:{attemptId}");
 
+        var questionIds = attemptQuestions.Select(q => q.QuestionId).Distinct().ToList();
+        var optionsByQuestion = (await _questionOptionRepository.GetByQuestionIdsAsync(questionIds))
+            .GroupBy(o => o.QuestionId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         var questionsDto = new List<ResumeQuestionDto>();
         foreach (var aq in attemptQuestions)
         {
@@ -197,6 +220,14 @@ public class AttemptService : IAttemptService
                     LanguageCode = a.LanguageCode
                 }).ToList();
 
+            var options = optionsByQuestion.GetValueOrDefault(question.Id, new List<QuestionOption>())
+                .Select(o => new QuestionOptionDto
+                {
+                    OptionLetter = o.OptionLetter,
+                    OptionText = o.OptionText,
+                    DisplayOrder = o.DisplayOrder
+                }).ToList();
+
             var aqIdStr = aq.Id.ToString();
             var saved = savedAnswers?.GetValueOrDefault(aqIdStr);
             var flagged = flaggedStates?.GetValueOrDefault(aqIdStr) ?? aq.IsFlagged;
@@ -206,6 +237,8 @@ public class AttemptService : IAttemptService
                 AttemptQuestionId = aq.Id,
                 OrderIndex = aq.OrderIndex,
                 QuestionBody = question.Body,
+                QuestionType = question.QuestionType.ToString(),
+                Options = options,
                 Attachments = attachments,
                 SavedAnswer = saved,
                 IsFlagged = flagged
