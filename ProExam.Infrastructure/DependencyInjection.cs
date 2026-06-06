@@ -51,6 +51,8 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<IQuestionOptionRepository, QuestionOptionRepository>();
+        services.AddScoped<IReportTopicBreakdownRepository, ReportTopicBreakdownRepository>();
+        services.AddScoped<ICandidateAnswerRepository, CandidateAnswerRepository>();
         services.AddScoped<IQuestionAttachmentRepository, QuestionAttachmentRepository>();
 
         services.AddScoped<IEmailService, EmailService>();

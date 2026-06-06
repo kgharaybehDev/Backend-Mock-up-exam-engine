@@ -7,5 +7,6 @@ public class CreateQuestionDto
     public int DifficultyLevel { get; set; }
     public string CorrectAnswer { get; set; } = string.Empty;
     public string? Explanation { get; set; }
+    public List<CreateQuestionOptionDto> Options { get; set; } = new();
     public List<QuestionAttachmentDto> Attachments { get; set; } = new();
 }

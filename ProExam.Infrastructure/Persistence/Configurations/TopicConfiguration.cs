@@ -16,6 +16,7 @@ public class TopicConfiguration : IEntityTypeConfiguration<Topic>
         builder.Property(t => t.TestBankId).HasColumnName("test_bank_id").IsRequired();
         builder.Property(t => t.Name).HasColumnName("name").IsRequired().HasMaxLength(150);
         builder.Property(t => t.Description).HasColumnName("description");
+        builder.Property(t => t.IsActive).HasColumnName("is_active").IsRequired();
         builder.Property(t => t.TotalQuestions).HasColumnName("total_questions").IsRequired();
 
         builder.HasIndex(t => t.TestBankId).HasDatabaseName("idx_topic_test_bank");

@@ -21,7 +21,7 @@ public class TestBankService : ITestBankService
     {
         var all = await _testBankRepository.GetAllAsync();
 
-        var filtered = all.AsEnumerable();
+        var filtered = all.Where(tb => tb.IsActive);
         if (!string.IsNullOrWhiteSpace(country))
             filtered = filtered.Where(tb => tb.Country.Contains(country, StringComparison.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(certificationType))
@@ -40,6 +40,7 @@ public class TestBankService : ITestBankService
                 Country = tb.Country,
                 CertificationType = tb.CertificationType,
                 Description = tb.Description,
+                IsActive = tb.IsActive,
                 CreatedBy = tb.CreatedBy
             }).ToList(),
             TotalCount = totalCount,
@@ -51,7 +52,7 @@ public class TestBankService : ITestBankService
     public async Task<Result<TestBankDto>> GetByIdAsync(Guid testBankId)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<TestBankDto>("Test bank not found.");
 
         return Result.Success(new TestBankDto
@@ -61,6 +62,7 @@ public class TestBankService : ITestBankService
             Country = testBank.Country,
             CertificationType = testBank.CertificationType,
             Description = testBank.Description,
+            IsActive = testBank.IsActive,
             CreatedBy = testBank.CreatedBy
         });
     }
@@ -68,17 +70,18 @@ public class TestBankService : ITestBankService
     public async Task<Result<IEnumerable<TopicDto>>> GetTopicsAsync(Guid testBankId)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<IEnumerable<TopicDto>>("Test bank not found.");
 
         var topics = await _topicRepository.GetByTestBankIdAsync(testBankId);
-        var result = topics.Select(t => new TopicDto
+        var result = topics.Where(t => t.IsActive).Select(t => new TopicDto
         {
             Id = t.Id,
             TestBankId = t.TestBankId,
             Name = t.Name,
             Description = t.Description,
-            TotalQuestions = t.TotalQuestions
+            TotalQuestions = t.TotalQuestions,
+            IsActive = t.IsActive
         });
 
         return Result.Success<IEnumerable<TopicDto>>(result);
@@ -87,7 +90,7 @@ public class TestBankService : ITestBankService
     public async Task<Result<TestBankDto>> CreateAsync(CreateTestBankDto dto, Guid createdBy)
     {
         var all = await _testBankRepository.GetAllAsync();
-        if (all.Any(tb => tb.Country == dto.Country && tb.CertificationType == dto.CertificationType))
+        if (all.Any(tb => tb.IsActive && tb.Country == dto.Country && tb.CertificationType == dto.CertificationType))
             return Result.Failure<TestBankDto>("A test bank for this country and certification type already exists.");
 
         var testBank = new TestBank
@@ -111,6 +114,7 @@ public class TestBankService : ITestBankService
             Country = testBank.Country,
             CertificationType = testBank.CertificationType,
             Description = testBank.Description,
+            IsActive = testBank.IsActive,
             CreatedBy = testBank.CreatedBy
         });
     }
@@ -118,7 +122,7 @@ public class TestBankService : ITestBankService
     public async Task<Result<TestBankDto>> UpdateAsync(Guid testBankId, UpdateTestBankDto dto)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<TestBankDto>("Test bank not found.");
 
         testBank.Name = dto.Name;
@@ -136,6 +140,7 @@ public class TestBankService : ITestBankService
             Country = testBank.Country,
             CertificationType = testBank.CertificationType,
             Description = testBank.Description,
+            IsActive = testBank.IsActive,
             CreatedBy = testBank.CreatedBy
         });
     }
@@ -143,14 +148,11 @@ public class TestBankService : ITestBankService
     public async Task<Result> DeleteAsync(Guid testBankId)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure("Test bank not found.");
 
-        var topics = await _topicRepository.GetByTestBankIdAsync(testBankId);
-        if (topics.Any())
-            return Result.Failure("Cannot delete a test bank that has topics. Remove all topics first.");
-
-        _testBankRepository.Delete(testBank);
+        testBank.IsActive = false;
+        _testBankRepository.Update(testBank);
         await _testBankRepository.SaveChangesAsync();
 
         return Result.Success();

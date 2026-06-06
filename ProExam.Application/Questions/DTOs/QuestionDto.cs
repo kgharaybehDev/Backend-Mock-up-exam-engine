@@ -10,5 +10,6 @@ public class QuestionDto
     public bool IsActive { get; set; }
     public string? CorrectAnswer { get; set; }
     public string? Explanation { get; set; }
+    public List<QuestionOptionDto> Options { get; set; } = new();
     public List<QuestionAttachmentDto> Attachments { get; set; } = new();
 }

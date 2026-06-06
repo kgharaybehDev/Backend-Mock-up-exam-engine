@@ -12,6 +12,7 @@ public class QuestionService : IQuestionService
 {
     private readonly IQuestionRepository _questionRepository;
     private readonly IQuestionAttachmentRepository _attachmentRepository;
+    private readonly IQuestionOptionRepository _optionRepository;
     private readonly ITopicRepository _topicRepository;
     private readonly IDateTimeService _dateTimeService;
     private readonly HtmlSanitizer _sanitizer;
@@ -19,17 +20,28 @@ public class QuestionService : IQuestionService
     public QuestionService(
         IQuestionRepository questionRepository,
         IQuestionAttachmentRepository attachmentRepository,
+        IQuestionOptionRepository optionRepository,
         ITopicRepository topicRepository,
         IDateTimeService dateTimeService)
     {
         _questionRepository = questionRepository;
         _attachmentRepository = attachmentRepository;
+        _optionRepository = optionRepository;
         _topicRepository = topicRepository;
         _dateTimeService = dateTimeService;
         _sanitizer = new HtmlSanitizer();
     }
 
     private string Sanitize(string? html) => _sanitizer.Sanitize(html ?? string.Empty);
+
+    private static QuestionOptionDto MapOption(QuestionOption o) => new()
+    {
+        Id = o.Id,
+        OptionLetter = o.OptionLetter,
+        OptionText = o.OptionText,
+        IsCorrect = o.IsCorrect,
+        DisplayOrder = o.DisplayOrder
+    };
 
     public async Task<Result<QuestionDto>> GetByIdAsync(Guid questionId)
     {
@@ -38,6 +50,7 @@ public class QuestionService : IQuestionService
             return Result.Failure<QuestionDto>("Question not found.");
 
         var topic = await _topicRepository.GetByIdAsync(question.TopicId);
+        var options = await _optionRepository.GetByQuestionIdAsync(questionId);
 
         return Result.Success(new QuestionDto
         {
@@ -49,6 +62,7 @@ public class QuestionService : IQuestionService
             IsActive = question.IsActive,
             CorrectAnswer = question.CorrectAnswer,
             Explanation = question.Explanation,
+            Options = options.Select(MapOption).ToList(),
             Attachments = question.Attachments?.Select(a => new QuestionAttachmentDto
             {
                 Id = a.Id,
@@ -81,6 +95,9 @@ public class QuestionService : IQuestionService
         var totalCount = list.Count;
         var items = list.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 
+        var questionIds = items.Select(q => q.Id).ToList();
+        var allOptions = (await _optionRepository.GetByQuestionIdsAsync(questionIds)).ToList();
+
         return Result.Success(new PagedResult<QuestionDto>
         {
             Items = items.Select(q => new QuestionDto
@@ -92,7 +109,8 @@ public class QuestionService : IQuestionService
                 DifficultyLevel = q.DifficultyLevel,
                 IsActive = q.IsActive,
                 CorrectAnswer = q.CorrectAnswer,
-                Explanation = q.Explanation
+                Explanation = q.Explanation,
+                Options = allOptions.Where(o => o.QuestionId == q.Id).Select(MapOption).ToList()
             }).ToList(),
             TotalCount = totalCount,
             Page = page,
@@ -118,6 +136,24 @@ public class QuestionService : IQuestionService
         await _questionRepository.AddAsync(question);
         await _questionRepository.SaveChangesAsync();
 
+        if (dto.Options?.Count > 0)
+        {
+            foreach (var optDto in dto.Options)
+            {
+                var option = new QuestionOption
+                {
+                    Id = Guid.NewGuid(),
+                    QuestionId = question.Id,
+                    OptionLetter = optDto.OptionLetter,
+                    OptionText = optDto.OptionText,
+                    IsCorrect = optDto.IsCorrect,
+                    DisplayOrder = optDto.DisplayOrder
+                };
+                await _optionRepository.AddAsync(option);
+            }
+            await _optionRepository.SaveChangesAsync();
+        }
+
         if (dto.Attachments?.Count > 0)
         {
             foreach (var attDto in dto.Attachments)
@@ -138,6 +174,7 @@ public class QuestionService : IQuestionService
         }
 
         var topic = await _topicRepository.GetByIdAsync(question.TopicId);
+        var savedOptions = await _optionRepository.GetByQuestionIdAsync(question.Id);
 
         return Result.Success(new QuestionDto
         {
@@ -149,6 +186,7 @@ public class QuestionService : IQuestionService
             IsActive = question.IsActive,
             CorrectAnswer = question.CorrectAnswer,
             Explanation = question.Explanation,
+            Options = savedOptions.Select(MapOption).ToList(),
             Attachments = dto.Attachments?.Select(a => new QuestionAttachmentDto
             {
                 Id = Guid.Empty,
@@ -176,6 +214,29 @@ public class QuestionService : IQuestionService
         _questionRepository.Update(question);
         await _questionRepository.SaveChangesAsync();
 
+        var existingOptions = (await _optionRepository.GetByQuestionIdAsync(questionId)).ToList();
+        foreach (var opt in existingOptions)
+            _optionRepository.Delete(opt);
+        await _optionRepository.SaveChangesAsync();
+
+        if (dto.Options?.Count > 0)
+        {
+            foreach (var optDto in dto.Options)
+            {
+                var option = new QuestionOption
+                {
+                    Id = Guid.NewGuid(),
+                    QuestionId = questionId,
+                    OptionLetter = optDto.OptionLetter,
+                    OptionText = optDto.OptionText,
+                    IsCorrect = optDto.IsCorrect,
+                    DisplayOrder = optDto.DisplayOrder
+                };
+                await _optionRepository.AddAsync(option);
+            }
+            await _optionRepository.SaveChangesAsync();
+        }
+
         var existingAttachments = (await _attachmentRepository.GetByQuestionIdAsync(questionId)).ToList();
         foreach (var att in existingAttachments)
             _attachmentRepository.Delete(att);
@@ -201,6 +262,7 @@ public class QuestionService : IQuestionService
         }
 
         var topic = await _topicRepository.GetByIdAsync(question.TopicId);
+        var savedOptions = await _optionRepository.GetByQuestionIdAsync(questionId);
 
         return Result.Success(new QuestionDto
         {
@@ -212,6 +274,7 @@ public class QuestionService : IQuestionService
             IsActive = question.IsActive,
             CorrectAnswer = question.CorrectAnswer,
             Explanation = question.Explanation,
+            Options = savedOptions.Select(MapOption).ToList(),
             Attachments = dto.Attachments?.Select(a => new QuestionAttachmentDto
             {
                 Id = Guid.Empty,

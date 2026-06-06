@@ -17,6 +17,7 @@ public class TestBankConfiguration : IEntityTypeConfiguration<TestBank>
         builder.Property(tb => tb.Country).HasColumnName("country").IsRequired().HasMaxLength(100);
         builder.Property(tb => tb.CertificationType).HasColumnName("certification_type").IsRequired().HasMaxLength(100);
         builder.Property(tb => tb.Description).HasColumnName("description");
+        builder.Property(tb => tb.IsActive).HasColumnName("is_active").IsRequired();
         builder.Property(tb => tb.CreatedBy).HasColumnName("created_by");
         builder.Property(tb => tb.CreatedAt).HasColumnName("created_at").IsRequired();
 

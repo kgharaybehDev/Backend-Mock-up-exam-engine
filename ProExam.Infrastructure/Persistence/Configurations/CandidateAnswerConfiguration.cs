@@ -16,6 +16,7 @@ public class CandidateAnswerConfiguration : IEntityTypeConfiguration<CandidateAn
         builder.Property(ca => ca.AttemptQuestionId).HasColumnName("attempt_question_id").IsRequired();
         builder.Property(ca => ca.AnswerText).HasColumnName("answer_text");
         builder.Property(ca => ca.IsCorrect).HasColumnName("is_correct").IsRequired();
+        builder.Property(ca => ca.TimeSpentSeconds).HasColumnName("time_spent_seconds").IsRequired();
         builder.Property(ca => ca.SubmittedAt).HasColumnName("submitted_at").IsRequired();
 
         builder.HasIndex(ca => ca.AttemptQuestionId).HasDatabaseName("idx_candidate_answer_attempt_question");

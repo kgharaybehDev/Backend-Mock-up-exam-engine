@@ -58,8 +58,13 @@ public class ReportController : ControllerBase
             score = report.Score,
             passed = report.Passed,
             passScore = report.PassScore,
-            totalTimeSeconds = report.TotalTimeSeconds,
+            startedAt = report.StartedAt,
             completedAt = report.CompletedAt,
+            totalTimeSeconds = report.TotalTimeSeconds,
+            minTimeSeconds = report.MinTimeSeconds,
+            maxTimeSeconds = report.MaxTimeSeconds,
+            avgTimeSeconds = report.AvgTimeSeconds,
+            totalFlaggedCount = report.TotalFlaggedCount,
             topicBreakdowns = report.TopicBreakdowns.Select(t => new
             {
                 topicName = t.TopicName,
@@ -72,6 +77,7 @@ public class ReportController : ControllerBase
             {
                 orderIndex = f.OrderIndex,
                 questionBody = f.QuestionBody,
+                yourAnswer = f.YourAnswer,
                 correctAnswer = f.CorrectAnswer,
                 explanation = f.Explanation
             }),
@@ -79,6 +85,55 @@ public class ReportController : ControllerBase
         };
 
         return Ok(ApiResponse<object>.Ok(data, GetCorrelationId()));
+    }
+
+    [HttpGet("{attemptId:guid}/questions")]
+    [Authorize(Roles = "Candidate,Admin,Expert")]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetQuestions(
+        Guid attemptId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? status = null)
+    {
+        var userId = User.GetUserId();
+        var result = await _reportService.GetQuestionsByAttemptIdAsync(attemptId, userId, page, pageSize, status);
+
+        if (!result.IsSuccess)
+        {
+            if (result.Error!.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(404, result.Error);
+            throw new ApiException(403, result.Error);
+        }
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            items = result.Data!.Items.Select(q => new
+            {
+                orderIndex = q.OrderIndex,
+                questionBody = q.QuestionBody,
+                options = q.Options.Select(o => new
+                {
+                    optionLetter = o.OptionLetter,
+                    optionText = o.OptionText,
+                    displayOrder = o.DisplayOrder
+                }),
+                yourAnswer = q.YourAnswer,
+                correctAnswer = q.CorrectAnswer,
+                timeSpentSeconds = q.TimeSpentSeconds,
+                isFlagged = q.IsFlagged,
+                isCorrect = q.IsCorrect,
+                topicName = q.TopicName,
+                explanation = q.Explanation
+            }),
+            totalCount = result.Data.TotalCount,
+            totalPages = result.Data.TotalPages,
+            currentPage = result.Data.CurrentPage,
+            pageSize = result.Data.PageSize
+        }, GetCorrelationId()));
     }
 
     private string? GetCorrelationId()

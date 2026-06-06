@@ -7,4 +7,5 @@ public class TopicDto
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public int TotalQuestions { get; set; }
+    public bool IsActive { get; set; }
 }

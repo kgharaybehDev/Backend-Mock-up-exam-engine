@@ -20,11 +20,11 @@ public class TopicService : ITopicService
     public async Task<Result<IEnumerable<TopicDto>>> GetByTestBankIdAsync(Guid testBankId)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<IEnumerable<TopicDto>>("Test bank not found.");
 
         var topics = await _topicRepository.GetByTestBankIdAsync(testBankId);
-        var result = topics.Select(t => new TopicDto
+        var result = topics.Where(t => t.IsActive).Select(t => new TopicDto
         {
             Id = t.Id,
             TestBankId = t.TestBankId,
@@ -39,7 +39,7 @@ public class TopicService : ITopicService
     public async Task<Result<TopicDto>> CreateAsync(Guid testBankId, CreateTopicDto dto)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<TopicDto>("Test bank not found.");
 
         var existing = await _topicRepository.GetByTestBankIdAsync(testBankId);
@@ -71,11 +71,11 @@ public class TopicService : ITopicService
     public async Task<Result<TopicDto>> UpdateAsync(Guid testBankId, Guid topicId, UpdateTopicDto dto)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure<TopicDto>("Test bank not found.");
 
         var topic = await _topicRepository.GetByIdAsync(topicId);
-        if (topic is null || topic.TestBankId != testBankId)
+        if (topic is null || topic.TestBankId != testBankId || !topic.IsActive)
             return Result.Failure<TopicDto>("Topic not found.");
 
         var existing = await _topicRepository.GetByTestBankIdAsync(testBankId);
@@ -101,14 +101,15 @@ public class TopicService : ITopicService
     public async Task<Result> DeleteAsync(Guid testBankId, Guid topicId)
     {
         var testBank = await _testBankRepository.GetByIdAsync(testBankId);
-        if (testBank is null)
+        if (testBank is null || !testBank.IsActive)
             return Result.Failure("Test bank not found.");
 
         var topic = await _topicRepository.GetByIdAsync(topicId);
-        if (topic is null || topic.TestBankId != testBankId)
+        if (topic is null || topic.TestBankId != testBankId || !topic.IsActive)
             return Result.Failure("Topic not found.");
 
-        _topicRepository.Delete(topic);
+        topic.IsActive = false;
+        _topicRepository.Update(topic);
         await _topicRepository.SaveChangesAsync();
 
         return Result.Success();

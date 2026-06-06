@@ -22,6 +22,7 @@ public class AttemptService : IAttemptService
     private readonly ICandidateRepository _candidateRepository;
     private readonly IQuestionAttachmentRepository _questionAttachmentRepository;
     private readonly IQuestionOptionRepository _questionOptionRepository;
+    private readonly ICandidateAnswerRepository _candidateAnswerRepository;
     private readonly IRedisSessionService _redis;
     private readonly IDateTimeService _dateTimeService;
     private readonly IBackgroundJobClient _backgroundJobClient;
@@ -34,8 +35,9 @@ public class AttemptService : IAttemptService
         IQuestionRepository questionRepository,
         IPaymentRepository paymentRepository,
         ICandidateRepository candidateRepository,
-        IQuestionAttachmentRepository questionAttachmentRepository,
         IQuestionOptionRepository questionOptionRepository,
+        IQuestionAttachmentRepository questionAttachmentRepository,
+        ICandidateAnswerRepository candidateAnswerRepository,
         IRedisSessionService redis,
         IDateTimeService dateTimeService,
         IBackgroundJobClient backgroundJobClient)
@@ -49,6 +51,7 @@ public class AttemptService : IAttemptService
         _candidateRepository = candidateRepository;
         _questionAttachmentRepository = questionAttachmentRepository;
         _questionOptionRepository = questionOptionRepository;
+        _candidateAnswerRepository = candidateAnswerRepository;
         _redis = redis;
         _dateTimeService = dateTimeService;
         _backgroundJobClient = backgroundJobClient;
@@ -357,10 +360,15 @@ public class AttemptService : IAttemptService
             .GroupBy(fa => fa.AttemptQuestionId)
             .ToDictionary(g => g.Key.ToString(), g => g.Last().AnswerText);
 
+        var finalTimeMap = dto.FinalAnswers
+            .GroupBy(fa => fa.AttemptQuestionId)
+            .ToDictionary(g => g.Key, g => g.Last().TimeSpentSeconds);
+
         foreach (var kvp in finalAnswerMap)
             autosavedAnswers[kvp.Key] = kvp.Value;
 
         var correctCount = 0;
+        var now = _dateTimeService.UtcNow;
 
         foreach (var aq in attemptQuestions)
         {
@@ -376,11 +384,26 @@ public class AttemptService : IAttemptService
             if (isCorrect)
                 correctCount++;
 
+            aq.TimeSpentSeconds = finalTimeMap.GetValueOrDefault(aq.Id);
             aq.IsCorrect = isCorrect;
+            _attemptQuestionRepository.Update(aq);
+
+            var candidateAnswer = new CandidateAnswer
+            {
+                Id = Guid.NewGuid(),
+                AttemptQuestionId = aq.Id,
+                AnswerText = answerText,
+                IsCorrect = isCorrect,
+                TimeSpentSeconds = aq.TimeSpentSeconds,
+                SubmittedAt = now
+            };
+            await _candidateAnswerRepository.AddAsync(candidateAnswer);
+            aq.CandidateAnswerId = candidateAnswer.Id;
             _attemptQuestionRepository.Update(aq);
         }
 
         await _attemptQuestionRepository.SaveChangesAsync();
+        await _candidateAnswerRepository.SaveChangesAsync();
 
         var score = attemptQuestions.Count > 0
             ? (int)Math.Round((double)correctCount / attemptQuestions.Count * 100)
