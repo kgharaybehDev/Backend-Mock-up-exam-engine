@@ -65,13 +65,24 @@ public class ReportController : ControllerBase
             maxTimeSeconds = report.MaxTimeSeconds,
             avgTimeSeconds = report.AvgTimeSeconds,
             totalFlaggedCount = report.TotalFlaggedCount,
+            avgTimeCorrectAnswersSeconds = report.AvgTimeCorrectAnswersSeconds,
+            avgTimeIncorrectAnswersSeconds = report.AvgTimeIncorrectAnswersSeconds,
             topicBreakdowns = report.TopicBreakdowns.Select(t => new
             {
                 topicName = t.TopicName,
                 correctCount = t.CorrectCount,
                 incorrectCount = t.IncorrectCount,
                 scorePercent = t.ScorePercent,
-                timeSpentSeconds = t.TimeSpentSeconds
+                timeSpentSeconds = t.TimeSpentSeconds,
+                totalQuestions = t.TotalQuestions
+            }),
+            difficultyBreakdowns = report.DifficultyBreakdowns.Select(d => new
+            {
+                level = d.Level,
+                levelName = d.LevelName,
+                correctCount = d.CorrectCount,
+                totalQuestions = d.TotalQuestions,
+                scorePercent = d.ScorePercent
             }),
             flaggedQuestions = report.FlaggedQuestions.Select(f => new
             {
@@ -127,7 +138,16 @@ public class ReportController : ControllerBase
                 isFlagged = q.IsFlagged,
                 isCorrect = q.IsCorrect,
                 topicName = q.TopicName,
-                explanation = q.Explanation
+                explanation = q.Explanation,
+                difficultyLevel = q.DifficultyLevel,
+                attachments = q.Attachments.Select(a => new
+                {
+                    filePathUrl = a.FilePathUrl,
+                    fileType = a.FileType,
+                    displayOrder = a.DisplayOrder,
+                    altText = a.AltText,
+                    languageCode = a.LanguageCode
+                })
             }),
             totalCount = result.Data.TotalCount,
             totalPages = result.Data.TotalPages,

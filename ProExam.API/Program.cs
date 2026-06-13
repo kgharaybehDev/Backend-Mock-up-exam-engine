@@ -1,5 +1,7 @@
 using Hangfire;
 using Hangfire.Dashboard;
+using Hangfire.PostgreSql;
+using Npgsql;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -176,17 +178,32 @@ app.MapHealthChecks("/health");
 
 app.MapControllers();
 
-// Migration guard + seeder: auto-apply only in Development and Test
-if (environment is "Development" or "Test")
+// Development-only: full database reset + seed on every startup
+if (environment == "Development")
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ProExam.Infrastructure.Persistence.ApplicationDbContext>();
+    db.Database.EnsureDeleted();
+    db.Database.Migrate();
+    await ProExam.Infrastructure.Persistence.Seed.DataSeeder.SeedAsync(db);
+    await ProExam.Infrastructure.Persistence.Seed.DataSeeder.SeedMathExamAsync(db);
+
+    // Ensure Hangfire tables exist after DB reset
+    using var hfConn = new NpgsqlConnection(app.Configuration.GetConnectionString("DefaultConnection"));
+    hfConn.Open();
+    var hfOptions = new PostgreSqlStorageOptions
+    {
+        PrepareSchemaIfNecessary = true,
+        SchemaName = "hangfire"
+    };
+    var hfStorage = new PostgreSqlStorage(hfConn, hfOptions);
+    hfStorage.GetMonitoringApi().GetStatistics();
+}
+else if (environment == "Test")
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ProExam.Infrastructure.Persistence.ApplicationDbContext>();
     db.Database.Migrate();
-
-    if (environment == "Development")
-    {
-        await ProExam.Infrastructure.Persistence.Seed.DataSeeder.SeedAsync(db);
-    }
 }
 
 app.Run();

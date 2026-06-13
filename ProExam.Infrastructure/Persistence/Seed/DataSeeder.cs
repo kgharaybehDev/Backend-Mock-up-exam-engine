@@ -466,6 +466,148 @@ public static class DataSeeder
         await context.SaveChangesAsync();
     }
 
+    public static async Task SeedMathExamAsync(ApplicationDbContext context)
+    {
+        if (await context.TestBanks.AnyAsync(tb => tb.Name == "Math Assessment"))
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        var expertUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "expert@proexam.com");
+        if (expertUser is null)
+            return;
+
+        var mathBank = new TestBank
+        {
+            Id = Guid.NewGuid(),
+            Name = "Math Assessment",
+            Country = "International",
+            CertificationType = "Arithmetic",
+            Description = "Simple single-digit plus double-digit addition problems.",
+            CreatedBy = expertUser.Id,
+            CreatedAt = now
+        };
+
+        var mathTopic = new Topic
+        {
+            Id = Guid.NewGuid(),
+            TestBankId = mathBank.Id,
+            Name = "Basic Addition",
+            Description = "Single-digit + double-digit addition",
+            TotalQuestions = 50
+        };
+
+        context.TestBanks.Add(mathBank);
+        context.Topics.Add(mathTopic);
+        await context.SaveChangesAsync();
+
+        var rng = new Random(42);
+        var questions = new List<Question>();
+        var answers = new List<QuestionAnswer>();
+
+        for (int i = 0; i < 50; i++)
+        {
+            int singleDigit = rng.Next(1, 10);
+            int doubleDigit = rng.Next(10, 100);
+            int correctAnswer = singleDigit + doubleDigit;
+
+            var wrongs = new HashSet<int>();
+            while (wrongs.Count < 3)
+            {
+                int offset = rng.Next(-20, 21);
+                if (offset == 0) offset = 1;
+                int wrong = correctAnswer + offset;
+                if (wrong != correctAnswer && wrong >= 0)
+                    wrongs.Add(wrong);
+            }
+
+            var allOptions = new[] { correctAnswer }.Concat(wrongs).OrderBy(_ => rng.Next()).ToList();
+            int correctIndex = allOptions.IndexOf(correctAnswer);
+            char correctLetter = "ABCD"[correctIndex];
+
+            var question = new Question
+            {
+                Id = Guid.NewGuid(),
+                TopicId = mathTopic.Id,
+                ExpertId = expertUser.Id,
+                Body = $"<div class=\"question-body\"><p>What is {singleDigit} + {doubleDigit}?</p></div>",
+                QuestionType = QuestionType.MultipleChoice,
+                DifficultyLevel = 1,
+                IsActive = true,
+                CorrectAnswer = correctLetter.ToString(),
+                Explanation = $"{singleDigit} + {doubleDigit} = {correctAnswer}",
+                CreatedAt = now,
+                Options = allOptions.Select((val, idx) => new QuestionOption
+                {
+                    Id = Guid.NewGuid(),
+                    OptionLetter = "ABCD"[idx].ToString(),
+                    OptionText = val.ToString(),
+                    IsCorrect = val == correctAnswer,
+                    DisplayOrder = idx + 1
+                }).ToList()
+            };
+
+            questions.Add(question);
+
+            answers.Add(new QuestionAnswer
+            {
+                Id = Guid.NewGuid(),
+                QuestionId = question.Id,
+                ExpertId = expertUser.Id,
+                CorrectAnswer = $"{correctLetter}. {correctAnswer}",
+                Explanation = $"{singleDigit} + {doubleDigit} = {correctAnswer}"
+            });
+        }
+
+        context.Questions.AddRange(questions);
+        context.QuestionAnswers.AddRange(answers);
+        await context.SaveChangesAsync();
+
+        var exam = new Exam
+        {
+            Id = Guid.NewGuid(),
+            TestBankId = mathBank.Id,
+            ExpertId = expertUser.Id,
+            Title = "50 Math Addition Questions",
+            Description = "50 simple single-digit plus double-digit addition problems for UI/UX testing.",
+            DurationMinutes = 30,
+            PassScore = 70,
+            NavigationType = NavigationType.Free,
+            Status = ExamStatus.Published,
+            Price = 0m,
+            CreatedAt = now
+        };
+
+        context.Exams.Add(exam);
+        await context.SaveChangesAsync();
+
+        context.ExamCompositions.Add(new ExamComposition
+        {
+            Id = Guid.NewGuid(),
+            ExamId = exam.Id,
+            TopicId = mathTopic.Id,
+            QuestionCount = 50
+        });
+
+        await context.SaveChangesAsync();
+
+        var candidateUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "kgharaybehdev@gmail.com");
+        if (candidateUser is not null)
+        {
+            context.Payments.Add(new Payment
+            {
+                Id = Guid.NewGuid(),
+                CandidateId = candidateUser.Id,
+                ExamId = exam.Id,
+                Amount = 0m,
+                Currency = "QAR",
+                Status = PaymentStatus.Completed,
+                PaidAt = now,
+                CreatedAt = now
+            });
+            await context.SaveChangesAsync();
+        }
+    }
+
     private static string GetFullCorrectAnswerText(string optionLetter, string questionBody)
     {
         var match = System.Text.RegularExpressions.Regex.Match(

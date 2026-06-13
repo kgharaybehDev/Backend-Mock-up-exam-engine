@@ -21,6 +21,7 @@ public class ReportService : IReportService
     private readonly ICandidateAnswerRepository _candidateAnswerRepository;
     private readonly IExamRepository _examRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IQuestionAttachmentRepository _questionAttachmentRepository;
     private readonly IDateTimeService _dateTimeService;
 
     public ReportService(
@@ -34,6 +35,7 @@ public class ReportService : IReportService
         ICandidateAnswerRepository candidateAnswerRepository,
         IExamRepository examRepository,
         IUserRepository userRepository,
+        IQuestionAttachmentRepository questionAttachmentRepository,
         IDateTimeService dateTimeService)
     {
         _examReportRepository = examReportRepository;
@@ -46,6 +48,7 @@ public class ReportService : IReportService
         _candidateAnswerRepository = candidateAnswerRepository;
         _examRepository = examRepository;
         _userRepository = userRepository;
+        _questionAttachmentRepository = questionAttachmentRepository;
         _dateTimeService = dateTimeService;
     }
 
@@ -106,7 +109,8 @@ public class ReportService : IReportService
                     CorrectCount = tb.CorrectCount,
                     IncorrectCount = tb.IncorrectCount,
                     ScorePercent = tb.ScorePercent,
-                    TimeSpentSeconds = tb.TimeSpentSeconds
+                    TimeSpentSeconds = tb.TimeSpentSeconds,
+                    TotalQuestions = tb.CorrectCount + tb.IncorrectCount
                 });
             }
         }
@@ -130,7 +134,8 @@ public class ReportService : IReportService
                     CorrectCount = correct,
                     IncorrectCount = total - correct,
                     ScorePercent = total > 0 ? Math.Round((decimal)correct / total * 100, 2) : 0,
-                    TimeSpentSeconds = group.Sum(aq => aq.TimeSpentSeconds)
+                    TimeSpentSeconds = group.Sum(aq => aq.TimeSpentSeconds),
+                    TotalQuestions = total
                 });
             }
         }
@@ -163,6 +168,39 @@ public class ReportService : IReportService
 
         var totalFlagged = attemptQuestions.Count(aq => aq.IsFlagged);
 
+        var correctTimeList = attemptQuestions
+            .Where(aq => aq.IsCorrect == true && aq.TimeSpentSeconds > 0)
+            .Select(aq => aq.TimeSpentSeconds)
+            .ToList();
+        var incorrectTimeList = attemptQuestions
+            .Where(aq => aq.IsCorrect == false && aq.TimeSpentSeconds > 0)
+            .Select(aq => aq.TimeSpentSeconds)
+            .ToList();
+
+        var diffGroups = attemptQuestions
+            .GroupBy(aq =>
+            {
+                var q = questions.GetValueOrDefault(aq.QuestionId);
+                return q?.DifficultyLevel;
+            })
+            .Where(g => g.Key.HasValue)
+            .ToList();
+        var difficultyBreakdowns = diffGroups.Select(g =>
+        {
+            var level = g.Key!.Value;
+            var total = g.Count();
+            var correct = g.Count(aq => aq.IsCorrect == true);
+            var levelName = level switch { 1 => "Easy", 2 => "Medium", 3 => "Hard", _ => "Unknown" };
+            return new DifficultyBreakdownDto
+            {
+                Level = level,
+                LevelName = levelName,
+                CorrectCount = correct,
+                TotalQuestions = total,
+                ScorePercent = total > 0 ? Math.Round((decimal)correct / total * 100, 2) : 0
+            };
+        }).OrderBy(d => d.Level).ToList();
+
         return Result.Success(new ReportQueryResult
         {
             Status = ReportStatus.Ready,
@@ -181,7 +219,10 @@ public class ReportService : IReportService
                 MaxTimeSeconds = maxTime,
                 AvgTimeSeconds = avgTime,
                 TotalFlaggedCount = totalFlagged,
+                AvgTimeCorrectAnswersSeconds = correctTimeList.Count > 0 ? (int)Math.Round(correctTimeList.Average()) : 0,
+                AvgTimeIncorrectAnswersSeconds = incorrectTimeList.Count > 0 ? (int)Math.Round(incorrectTimeList.Average()) : 0,
                 TopicBreakdowns = topicGroups,
+                DifficultyBreakdowns = difficultyBreakdowns,
                 FlaggedQuestions = flaggedQuestionDtos,
                 Recommendations = report.Recommendations,
                 GeneratedAt = report.GeneratedAt
@@ -255,6 +296,10 @@ public class ReportService : IReportService
         var candidateAnswers = (await _candidateAnswerRepository.GetByAttemptQuestionIdsAsync(pagedAttemptQuestionIds))
             .ToDictionary(ca => ca.AttemptQuestionId);
 
+        var attachmentsByQuestion = (await _questionAttachmentRepository.GetByQuestionIdsAsync(questionIds))
+            .GroupBy(a => a.QuestionId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         var details = new List<PerQuestionDetailDto>();
         foreach (var aq in pagedItems)
         {
@@ -272,6 +317,16 @@ public class ReportService : IReportService
 
             var ca = candidateAnswers.GetValueOrDefault(aq.Id);
 
+            var attachments = attachmentsByQuestion.GetValueOrDefault(question.Id, new List<QuestionAttachment>())
+                .Select(a => new AttemptAttachmentDto
+                {
+                    FilePathUrl = a.FilePathUrl,
+                    FileType = a.FileType.ToString(),
+                    DisplayOrder = a.DisplayOrder,
+                    AltText = a.AltText,
+                    LanguageCode = a.LanguageCode
+                }).ToList();
+
             details.Add(new PerQuestionDetailDto
             {
                 OrderIndex = aq.OrderIndex,
@@ -283,7 +338,9 @@ public class ReportService : IReportService
                 IsFlagged = aq.IsFlagged,
                 IsCorrect = aq.IsCorrect,
                 TopicName = topic?.Name ?? "Unknown",
-                Explanation = question.Explanation
+                Explanation = question.Explanation,
+                DifficultyLevel = question.DifficultyLevel,
+                Attachments = attachments
             });
         }
 

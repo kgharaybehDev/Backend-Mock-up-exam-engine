@@ -125,7 +125,7 @@ always point **inward** — outer layers depend on inner layers, never the rever
 ## 5. Full Folder Structure
 
 ```
-ProExamSimulator/
+Backend-Mock-up-exam-engine/
 │
 ├── ProExam.API/
 │   ├── Controllers/

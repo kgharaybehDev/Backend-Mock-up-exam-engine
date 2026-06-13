@@ -303,6 +303,29 @@ public class AttemptService : IAttemptService
         return Result.Success();
     }
 
+    public async Task<Result> BulkAutosaveAnswersAsync(Guid attemptId, Guid candidateId, BulkAutosaveRequestDto dto)
+    {
+        var attempt = await _examAttemptRepository.GetByIdAsync(attemptId);
+        if (attempt is null)
+            return Result.Failure("Exam attempt not found.");
+
+        if (attempt.CandidateId != candidateId)
+            return Result.Failure("You do not have permission to modify this attempt.");
+
+        if (attempt.Status != AttemptStatus.InProgress)
+            return Result.Failure("This exam attempt is no longer active.");
+
+        var key = $"exam_autosave:{attemptId}";
+        var existing = await _redis.GetAsync<Dictionary<string, string?>>(key) ?? new Dictionary<string, string?>();
+
+        foreach (var item in dto.Answers)
+            existing[item.AttemptQuestionId.ToString()] = item.AnswerText;
+
+        await _redis.SetAsync(key, existing, TimeSpan.FromHours(4));
+
+        return Result.Success();
+    }
+
     public async Task<Result> FlagQuestionAsync(Guid attemptId, Guid attemptQuestionId, Guid candidateId, bool isFlagged)
     {
         var attempt = await _examAttemptRepository.GetByIdAsync(attemptId);
@@ -444,6 +467,59 @@ public class AttemptService : IAttemptService
             ReportUrl = $"/api/v1/reports/{attemptId}",
             Message = "Your exam has been submitted. Your detailed report will be ready shortly."
         });
+    }
+
+    public async Task<Result<List<QuestionProgressDto>>> GetQuestionProgressAsync(Guid attemptId, Guid candidateId)
+    {
+        var attempt = await _examAttemptRepository.GetByIdAsync(attemptId);
+        if (attempt is null)
+            return Result.Failure<List<QuestionProgressDto>>("Attempt not found.");
+
+        if (attempt.CandidateId != candidateId)
+            return Result.Failure<List<QuestionProgressDto>>("You do not have permission to access this attempt.");
+
+        var attemptQuestions = (await _attemptQuestionRepository.GetByExamAttemptIdAsync(attemptId))
+            .OrderBy(aq => aq.OrderIndex)
+            .ToList();
+
+        if (attempt.Status == AttemptStatus.Completed || attempt.Status == AttemptStatus.Abandoned)
+        {
+            var progress = attemptQuestions.Select(aq =>
+            {
+                var status = aq.IsCorrect.HasValue
+                    ? (aq.IsCorrect.Value ? "Correct" : "Incorrect")
+                    : "Unanswered";
+                return new QuestionProgressDto
+                {
+                    AttemptQuestionId = aq.Id,
+                    OrderIndex = aq.OrderIndex,
+                    Status = status,
+                    IsFlagged = aq.IsFlagged
+                };
+            }).ToList();
+
+            return Result.Success(progress);
+        }
+
+        var autosaved = await _redis.GetAsync<Dictionary<string, string?>>($"exam_autosave:{attemptId}")
+                        ?? new Dictionary<string, string?>();
+        var flagged = await _redis.GetAsync<Dictionary<string, bool>>($"exam_flags:{attemptId}")
+                       ?? new Dictionary<string, bool>();
+
+        var inProgress = attemptQuestions.Select(aq =>
+        {
+            var aqIdStr = aq.Id.ToString();
+            var hasAnswer = autosaved.TryGetValue(aqIdStr, out var answer) && !string.IsNullOrEmpty(answer);
+            return new QuestionProgressDto
+            {
+                AttemptQuestionId = aq.Id,
+                OrderIndex = aq.OrderIndex,
+                Status = hasAnswer ? "Answered" : "Unanswered",
+                IsFlagged = flagged.TryGetValue(aqIdStr, out var f) ? f : aq.IsFlagged
+            };
+        }).ToList();
+
+        return Result.Success(inProgress);
     }
 
     public async Task<Result> AbandonAttemptAsync(Guid attemptId)

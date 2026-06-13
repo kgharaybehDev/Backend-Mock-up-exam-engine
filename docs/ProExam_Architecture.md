@@ -20,7 +20,7 @@ ProExam.Infrastructure → Database, External Services (EF Core, HyperPay, Email
 ## Full Folder Structure
 
 ```
-ProExamSimulator/
+Backend-Mock-up-exam-engine/
 │
 ├── ProExam.API/                          # Layer 1: API (Entry Point)
 │   ├── Controllers/

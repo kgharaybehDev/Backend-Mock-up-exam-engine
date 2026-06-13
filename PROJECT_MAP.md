@@ -38,7 +38,7 @@ ProExam.Infrastructure → Technical details (EF Core, PostgreSQL, Redis, HyperP
 ## Directory Structure
 
 ```
-ProExamSimulator/
+Backend-Mock-up-exam-engine/
 ├── ProExam.API/              Controllers (15 created — Phase 4 Complete), Middleware, Models, Program.cs
 │   ├── Controllers/          Auth, Candidate, TestBank, Topic, Question, Exam, Attempt, Report, Payment, Coupon, Expert, Admin, Notification
 │   ├── Middleware/           CorrelationIdMiddleware, GlobalExceptionHandler

@@ -7,4 +7,5 @@ public class TopicBreakdownDto
     public int IncorrectCount { get; set; }
     public decimal ScorePercent { get; set; }
     public int TimeSpentSeconds { get; set; }
+    public int TotalQuestions { get; set; }
 }

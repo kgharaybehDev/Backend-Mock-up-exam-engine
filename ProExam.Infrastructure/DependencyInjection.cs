@@ -65,10 +65,10 @@ public static class DependencyInjection
             services.AddHealthChecks()
                 .AddRedis(configuration.GetConnectionString("Redis") ?? "localhost:6379", "redis");
 
-#pragma warning disable CS0618
         services.AddHangfire(config =>
-            config.UsePostgreSqlStorage(configuration.GetConnectionString("DefaultConnection")));
-#pragma warning restore CS0618
+            config.UsePostgreSqlStorage(
+                configuration.GetConnectionString("DefaultConnection"),
+                new PostgreSqlStorageOptions { PrepareSchemaIfNecessary = true, SchemaName = "hangfire" }));
 
         services.AddHangfireServer();
 

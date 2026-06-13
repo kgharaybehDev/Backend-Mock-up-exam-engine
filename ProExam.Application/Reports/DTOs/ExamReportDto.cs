@@ -15,10 +15,22 @@ public class ExamReportDto
     public int MaxTimeSeconds { get; set; }
     public double AvgTimeSeconds { get; set; }
     public int TotalFlaggedCount { get; set; }
+    public int AvgTimeCorrectAnswersSeconds { get; set; }
+    public int AvgTimeIncorrectAnswersSeconds { get; set; }
     public List<TopicBreakdownDto> TopicBreakdowns { get; set; } = new();
+    public List<DifficultyBreakdownDto> DifficultyBreakdowns { get; set; } = new();
     public List<FlaggedQuestionDto> FlaggedQuestions { get; set; } = new();
     public string? Recommendations { get; set; }
     public DateTimeOffset? GeneratedAt { get; set; }
+}
+
+public class DifficultyBreakdownDto
+{
+    public int Level { get; set; }
+    public string LevelName { get; set; } = string.Empty;
+    public int CorrectCount { get; set; }
+    public int TotalQuestions { get; set; }
+    public decimal ScorePercent { get; set; }
 }
 
 public class FlaggedQuestionDto
@@ -42,4 +54,6 @@ public class PerQuestionDetailDto
     public bool? IsCorrect { get; set; }
     public string TopicName { get; set; } = string.Empty;
     public string? Explanation { get; set; }
+    public int DifficultyLevel { get; set; }
+    public List<global::ProExam.Application.Exams.DTOs.AttemptAttachmentDto> Attachments { get; set; } = new();
 }

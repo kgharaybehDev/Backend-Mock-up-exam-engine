@@ -19,7 +19,7 @@ Four-environment configuration (Development / Test / Staging / Production) with 
 ## File Structure
 
 ```
-ProExamSimulator/
+Backend-Mock-up-exam-engine/
 ├── .gitignore                     # Blocks .env, secrets, credentials
 ├── .env.example                   # Placeholder template for local Docker
 ├── docker-compose.yml             # Uses .env variables, two PostgreSQL instances

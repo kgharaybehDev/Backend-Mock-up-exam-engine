@@ -11,4 +11,7 @@ public class QuestionAttachmentRepository : BaseRepository<QuestionAttachment>, 
 
     public async Task<IEnumerable<QuestionAttachment>> GetByQuestionIdAsync(Guid questionId)
         => await _dbSet.Where(qa => qa.QuestionId == questionId).ToListAsync();
+
+    public async Task<IEnumerable<QuestionAttachment>> GetByQuestionIdsAsync(IEnumerable<Guid> questionIds)
+        => await _dbSet.Where(qa => questionIds.Contains(qa.QuestionId)).ToListAsync();
 }
